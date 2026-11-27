@@ -92,6 +92,14 @@ class Order(models.Model):
     email = models.EmailField(
         verbose_name=_('Email')
     )
+    user = models.ForeignKey(
+        'my_app.CustomUser',
+        related_name='orders',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name=_('User'),
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name=_('Created at')

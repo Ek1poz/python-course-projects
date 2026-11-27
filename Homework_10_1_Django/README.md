@@ -27,6 +27,8 @@ Ukrainian translations.
 - Start Stripe Checkout for an order.
 - Run the application with Docker Compose, PostgreSQL, and Redis.
 - Run tests with pytest against an in-memory SQLite database.
+- Use the REST API at `/api/`, with JWT authentication and interactive
+  documentation at `/api/docs/`.
 
 ## Requirements
 
@@ -117,6 +119,21 @@ python -m pytest
 The pytest configuration uses the project's test settings, which use an
 in-memory SQLite database and a local in-memory cache. Coverage is enabled by
 the test configuration.
+
+## REST API
+
+The API provides books, categories, orders, and a session-based cart under
+`/api/`. Catalog reads are public; catalog changes require an administrator.
+Cart operations and order creation require an authenticated user. Orders are
+associated with the authenticated user, while existing website guest checkout
+continues to create unassociated orders.
+
+Obtain, refresh, and verify JWTs at `/api/token/`, `/api/token/refresh/`, and
+`/api/token/verify/`. Send the access token as `Authorization: Bearer <token>`.
+Browsable API documentation is available at `/api/docs/`, with the schema at
+`/api/schema/`. Lists return 20 results per page; books support category,
+author, price-range, text-search, and ordering filters. CORS origins can be
+configured as a comma-separated `CORS_ALLOWED_ORIGINS` environment variable.
 
 ## Project Structure
 
