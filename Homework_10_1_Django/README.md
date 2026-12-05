@@ -1,5 +1,8 @@
 # Django Bookstore
 
+[![Django CI](https://github.com/Ek1poz/python-course-projects/actions/workflows/django.yml/badge.svg?branch=main)](https://github.com/Ek1poz/python-course-projects/actions/workflows/django.yml)
+[![Coverage](https://img.shields.io/badge/coverage-70%25_minimum-brightgreen)](coverage_report.md)
+
 A server-rendered bookstore application built with Django. Visitors can browse
 and search a book catalog, manage a session-based shopping cart, place orders,
 and begin card payments through Stripe Checkout. The project includes account
@@ -25,6 +28,8 @@ Ukrainian translations.
   clear the cart.
 - Create orders from cart contents and send confirmation email asynchronously.
 - Start Stripe Checkout for an order.
+- Check application availability at `/health/`.
+- Deploy to Railway with production settings and WhiteNoise static files.
 - Run the application with Docker Compose, PostgreSQL, and Redis.
 - Run tests with pytest against an in-memory SQLite database.
 - Use the REST API at `/api/`, with JWT authentication and interactive
@@ -36,6 +41,7 @@ Ukrainian translations.
 - PostgreSQL (for running Django outside Docker)
 - Redis (for running Django outside Docker with the default cache settings)
 - Docker Desktop with the Docker Compose plugin (for the containerized setup)
+- Railway account and PostgreSQL/Redis services (for cloud deployment)
 
 ## Setup and Installation
 
@@ -88,6 +94,32 @@ The PostgreSQL data is stored in the Compose-managed `postgres_data` volume and
 is retained when containers are stopped. Stop the services with
 `docker compose down`.
 
+### Deploy to Railway
+
+Set the Railway service root directory to `Homework_10_1_Django` when the
+repository contains multiple projects. Add PostgreSQL and Redis services, then
+configure the web service with these variables:
+
+```text
+DJANGO_SETTINGS_MODULE=homework_10_1_django.settings.production
+SECRET_KEY=<generated secret>
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+```
+
+Railway's public domain is used automatically for `ALLOWED_HOSTS` and
+`CSRF_TRUSTED_ORIGINS`; custom domains should be added to those variables as
+comma-separated values. Set `EMAIL_HOST` and, as required by the SMTP provider,
+`EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and a
+valid `DEFAULT_FROM_EMAIL` (or `EMAIL_HOST_USER`) for order confirmation email.
+The `railway.json` config runs migrations, collects
+static files, starts Gunicorn on Railway's `PORT`, and configures `/health/`.
+For Celery, create two additional Railway services from the same project and
+set their start commands to `celery -A homework_10_1_django worker --loglevel=info`
+and `celery -A homework_10_1_django beat --loglevel=info`. Give both the same
+production settings and Redis variables. Set `SENTRY_DSN` if Sentry monitoring
+is needed.
+
 ### Run Django locally with PostgreSQL and Redis
 
 Start PostgreSQL and Redis separately, install Python dependencies, and
@@ -125,7 +157,15 @@ python -m pytest
 
 The pytest configuration uses the project's test settings, which use an
 in-memory SQLite database and a local in-memory cache. Coverage is enabled by
-the test configuration.
+the test configuration, with a minimum threshold of 70%.
+
+## Continuous Integration
+
+The GitHub Actions workflow at the repository root runs Black and Flake8 on
+the split Django settings, runs the test suite with coverage, and builds the
+Docker image. Pushes to `main` or `master` also publish the image to Docker Hub.
+Add repository secrets named `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` to
+enable publishing.
 
 ## REST API
 
@@ -145,7 +185,7 @@ configured as a comma-separated `CORS_ALLOWED_ORIGINS` environment variable.
 ## Project Structure
 
 ```text
-homework_10_1_django/   Django settings and project URL configuration
+homework_10_1_django/   Django settings, split by environment, and URL config
 my_app/                Bookstore models, views, tasks, signals, and tests
 templates/             HTML templates for books, cart, and orders
 static/                Project static assets
@@ -153,6 +193,8 @@ locale/                English and Ukrainian translation catalogs
 Dockerfile             Django web image definition
 docker-compose.yaml    Django, Celery, NGINX, PostgreSQL, and Redis services
 nginx/                 NGINX reverse-proxy and static-file configuration
+railway.json           Railway build, startup, and health-check configuration
+railway-start.sh       Production migrations, static collection, and Gunicorn
 ```
 
 ## AI Usage

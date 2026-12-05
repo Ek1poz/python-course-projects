@@ -9,6 +9,16 @@ from my_app.tests.factories import BookFactory, CategoryFactory
 pytestmark = pytest.mark.django_db
 
 
+def test_health_check(client) -> None:
+    """
+    Return a successful JSON response for platform health probes.
+    """
+    response = client.get(reverse('health'))
+
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ok'}
+
+
 def test_book_list(client) -> None:
     """
     Check that the book list page displays books.

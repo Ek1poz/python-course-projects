@@ -42,6 +42,7 @@ services:
       - static_volume:/app/staticfiles
     command: gunicorn homework_10_1_django.wsgi:application --bind 0.0.0.0:8000
     environment:
+      DJANGO_SETTINGS_MODULE: homework_10_1_django.settings.development
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/2
     depends_on:
@@ -58,6 +59,7 @@ services:
       - .env
     command: celery -A homework_10_1_django worker --loglevel=info
     environment:
+      DJANGO_SETTINGS_MODULE: homework_10_1_django.settings.development
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/2
     depends_on:
@@ -74,6 +76,7 @@ services:
       - .env
     command: celery -A homework_10_1_django beat --loglevel=info --schedule=/tmp/celerybeat-schedule
     environment:
+      DJANGO_SETTINGS_MODULE: homework_10_1_django.settings.development
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/2
     depends_on:

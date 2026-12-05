@@ -15,3 +15,5 @@ django-cors-headers==4.9.0
 celery[redis]==5.5.3
 gunicorn==23.0.0
 sentry-sdk[django]==2.42.1
+dj-database-url==2.3.0
+whitenoise==6.9.0
