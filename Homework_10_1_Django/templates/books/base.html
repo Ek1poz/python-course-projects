@@ -11,7 +11,9 @@
     <div class="container">
         <a class="navbar-brand" href="{% url 'books:book_list' %}">{% translate "Django Store" %}</a>
         <div>
-        <a class="btn btn-outline-light me-2" href="{% url 'books:book_create' %}">{% translate "Add Book" %}</a>
+        {% if perms.my_app.add_book %}
+            <a class="btn btn-outline-light me-2" href="{% url 'books:book_create' %}">{% translate "Add Book" %}</a>
+        {% endif %}
         <form action="{% url 'set_language' %}" method="post" class="d-inline">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">

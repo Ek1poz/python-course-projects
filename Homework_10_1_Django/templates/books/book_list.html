@@ -22,8 +22,12 @@
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-success">{% translate "Add to Cart" %}</button>
                 </form>
-                <a href="{% url 'books:book_update' book.pk %}" class="btn btn-sm btn-warning">{% translate "Edit" %}</a>
-                <a href="{% url 'books:book_delete' book.pk %}" class="btn btn-sm btn-danger">{% translate "Delete" %}</a>
+                {% if perms.my_app.change_book %}
+                    <a href="{% url 'books:book_update' book.pk %}" class="btn btn-sm btn-warning">{% translate "Edit" %}</a>
+                {% endif %}
+                {% if perms.my_app.delete_book %}
+                    <a href="{% url 'books:book_delete' book.pk %}" class="btn btn-sm btn-danger">{% translate "Delete" %}</a>
+                {% endif %}
             </div>
         </li>
     {% empty %}
