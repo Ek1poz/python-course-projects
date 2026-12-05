@@ -2,11 +2,12 @@
 
 set -e
 
-echo "Applying migrations..."
-python manage.py migrate
+if [ "$1" = "gunicorn" ]; then
+    echo "Applying migrations..."
+    python manage.py migrate
 
-echo "Gathering static files..."
-python manage.py collectstatic --noinput
+    echo "Gathering static files..."
+    python manage.py collectstatic --noinput
+fi
 
-echo "Starting server..."
-exec python manage.py runserver 0.0.0.0:8000
+exec "$@"

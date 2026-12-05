@@ -14,7 +14,6 @@ from my_app.tests.factories import (
     UserFactory,
 )
 
-
 pytestmark = pytest.mark.django_db
 
 
@@ -131,13 +130,16 @@ def test_checkout_page(client) -> None:
     assert b'Checkout' in response.content
 
 
-def test_checkout(client) -> None:
+def test_checkout(client, django_capture_on_commit_callbacks) -> None:
     """
     Check that checkout creates an order and sends a confirmation.
     """
     book = BookFactory(price=Decimal('12.50'))
     client.post(reverse('books:cart_add', args=[book.pk]), {'quantity': '2'})
-    with patch('my_app.views.send_mail') as send_mail:
+    with (
+        patch('my_app.views.send_order_confirmation.delay') as send_task,
+        django_capture_on_commit_callbacks(execute=True),
+    ):
         response = client.post(reverse('books:order_create'), {
             'first_name': 'Flow',
             'last_name': 'Customer',
@@ -150,8 +152,8 @@ def test_checkout(client) -> None:
     )
     assert OrderItem.objects.get(order=order).get_cost() == Decimal('25.00')
     assert 'cart' not in client.session
-    send_mail.assert_called_once()
-    assert send_mail.call_args.kwargs['recipient_list'] == ['flow@example.com']
+    send_task.assert_called_once()
+    assert send_task.call_args.args[0] == 'flow@example.com'
 
 
 def test_stripe_checkout(client) -> None:

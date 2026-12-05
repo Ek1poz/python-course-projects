@@ -1,10 +1,12 @@
 {% extends 'books/base.html' %}
-{% load i18n %}
+{% load cache i18n %}
 
 {% block content %}
+{% cache 900 book_detail book.pk request.LANGUAGE_CODE %}
 <h2>{{ book.title }}</h2>
 <p><strong>{% translate "Author:" %}</strong> {{ book.author }}</p>
 <p><strong>{% translate "Price:" %}</strong> {{ book.price }}</p>
 <p><strong>{% translate "Stock:" %}</strong> {{ book.stock }}</p>
+{% endcache %}
 <a href="{% url 'books:book_list' %}" class="btn btn-primary">{% translate "Back to list" %}</a>
 {% endblock %}

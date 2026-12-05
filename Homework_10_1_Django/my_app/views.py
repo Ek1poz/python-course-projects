@@ -6,8 +6,8 @@ import stripe
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Count, F, Model, Q, QuerySet
 from django.http import (
@@ -19,7 +19,9 @@ from django.http import (
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext as _
+from django.views.decorators.cache import cache_page
 from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.vary import vary_on_cookie
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -31,13 +33,17 @@ from django.views.generic import (
 from .cart import Cart
 from .forms import CustomUserCreationForm
 from .models import Book, Category, Order, OrderItem
+from .tasks import send_order_confirmation
 
 stripe.api_key = settings.STRIPE_SECRET_KEY
 logger = logging.getLogger(__name__)
 
 
+@cache_page(60 * 15)
+@vary_on_cookie
 async def category_report_async(request: HttpRequest) -> HttpResponse:
-    """Render a report containing each category and its book count.
+    """
+    Render a report containing each category and its book count.
 
     Args:
         request: The incoming HTTP request.
@@ -56,8 +62,11 @@ async def category_report_async(request: HttpRequest) -> HttpResponse:
     })
 
 
+@cache_page(60 * 15)
+@vary_on_cookie
 async def books_report_async(request: HttpRequest) -> HttpResponse:
-    """Render the report of low-stock or high-priced books.
+    """
+    Render the report of low-stock or high-priced books.
 
     Args:
         request: The incoming HTTP request.
@@ -79,7 +88,8 @@ async def books_report_async(request: HttpRequest) -> HttpResponse:
 
 
 async def book_detail_async(request: HttpRequest, pk: int) -> HttpResponse:
-    """Render one book's details using an asynchronous database lookup.
+    """
+    Render one book's details using an asynchronous database lookup.
 
     Args:
         request: The incoming HTTP request.
@@ -92,17 +102,22 @@ async def book_detail_async(request: HttpRequest, pk: int) -> HttpResponse:
         Http404: If no book exists with the supplied primary key.
 
     """
-    try:
-        book = await Book.objects.select_related('category').aget(pk=pk)
-    except Book.DoesNotExist as error:
-        raise Http404(_('Book not found.')) from error
+    cache_key = f'book-detail:{pk}'
+    book = await cache.aget(cache_key)
+    if book is None:
+        try:
+            book = await Book.objects.select_related('category').aget(pk=pk)
+        except Book.DoesNotExist as error:
+            raise Http404(_('Book not found.')) from error
+        await cache.aset(cache_key, book, timeout=60 * 15)
     return render(request, 'books/book_detail.html', {
         'book': book
     })
 
 
 class BookListView(ListView):
-    """Display a paginated, optionally title-filtered list of books.
+    """
+    Display a paginated, optionally title-filtered list of books.
 
     Django dispatches each request to this view and renders the configured
     book-list template. The ``q`` query parameter filters titles, and results
@@ -123,7 +138,8 @@ class BookListView(ListView):
     paginate_by = 5
 
     def get_queryset(self) -> QuerySet[Model, Model]:
-        """Return books ordered by primary key and filtered by the search term.
+        """
+        Return books ordered by primary key and filtered by the search term.
 
         Returns:
             A queryset of books, filtered by the ``q`` query parameter when
@@ -138,7 +154,8 @@ class BookListView(ListView):
 
 
 class BookDetailView(DetailView):
-    """Display the details of the book identified by its primary key.
+    """
+    Display the details of the book identified by its primary key.
 
     Args:
         request: The incoming HTTP request.
@@ -153,9 +170,26 @@ class BookDetailView(DetailView):
     template_name = 'books/book_detail.html'
     context_object_name = 'book'
 
+    def get_object(self, queryset: QuerySet | None = None) -> Book:
+        """
+        Return the requested book from Redis or the database.
+        """
+        if queryset is not None:
+            return super().get_object(queryset)
+        cache_key = f'book-detail:{self.kwargs["pk"]}'
+        book = cache.get(cache_key)
+        if book is None:
+            book = get_object_or_404(
+                Book.objects.select_related('category'),
+                pk=self.kwargs['pk'],
+            )
+            cache.set(cache_key, book, timeout=60 * 15)
+        return book
+
 
 class BookCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
-    """Provide an authorized user with a form to create a book.
+    """
+    Provide an authorized user with a form to create a book.
 
     A user must be authenticated and have the ``my_app.add_book`` permission.
     Django renders a form on GET and redirects to the book list after a
@@ -177,7 +211,8 @@ class BookCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
 
 
 class BookUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
-    """Provide an authorized user with a form to update an existing book.
+    """
+    Provide an authorized user with a form to update an existing book.
 
     A user must be authenticated and have the ``my_app.change_book``
     permission. The book is selected by the primary key in the URL.
@@ -197,7 +232,8 @@ class BookUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
     permission_required = 'my_app.change_book'
 
     def get_success_url(self) -> str:
-        """Return the detail page URL for the updated book.
+        """
+        Return the detail page URL for the updated book.
 
         Returns:
             The URL of the detail page for the book just updated.
@@ -207,7 +243,8 @@ class BookUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
 
 
 class BookDeleteView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
-    """Ask an authorized user to confirm deletion of a book.
+    """
+    Ask an authorized user to confirm deletion of a book.
 
     A user must be authenticated and have the ``my_app.delete_book``
     permission. The book is selected by the primary key in the URL.
@@ -229,7 +266,8 @@ class BookDeleteView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
 
 
 class RegisterView(CreateView):
-    """Provide a form for creating a user account.
+    """
+    Provide a form for creating a user account.
 
     Args:
         request: The incoming HTTP request.
@@ -246,7 +284,8 @@ class RegisterView(CreateView):
 
 
 class UserLoginView(LoginView):
-    """Provide a login form and authenticate submitted credentials.
+    """
+    Provide a login form and authenticate submitted credentials.
 
     Args:
         request: The incoming HTTP request.
@@ -260,7 +299,8 @@ class UserLoginView(LoginView):
     template_name = 'books/login.html'
 
     def get_success_url(self) -> str:
-        """Return the URL to visit after a successful login.
+        """
+        Return the URL to visit after a successful login.
 
         Returns:
             The URL of the book list page.
@@ -270,7 +310,8 @@ class UserLoginView(LoginView):
 
 
 class UserLogoutView(LogoutView):
-    """Log out the current user and redirect to the book list.
+    """
+    Log out the current user and redirect to the book list.
 
     Args:
         request: The incoming HTTP request from the authenticated user.
@@ -284,7 +325,8 @@ class UserLogoutView(LogoutView):
 
 
 def cart_detail(request: HttpRequest) -> HttpResponse:
-    """Render the current session cart and its items.
+    """
+    Render the current session cart and its items.
 
     Args:
         request: The incoming HTTP request, whose session stores the cart.
@@ -299,7 +341,8 @@ def cart_detail(request: HttpRequest) -> HttpResponse:
 
 @require_http_methods(["GET", "POST"])
 def order_create(request: HttpRequest) -> HttpResponse:
-    """Display checkout or create an order from the submitted cart.
+    """
+    Display checkout or create an order from the submitted cart.
 
     A GET request displays the checkout form. A valid POST creates an order
     and its items atomically, clears the cart, sends an order confirmation,
@@ -371,14 +414,14 @@ def order_create(request: HttpRequest) -> HttpResponse:
                 ]
             )
         cart.clear()
-        send_mail(
-            subject=_("Order received"),
-            message=_(
-                "We received your order. Its number is %(order_id)s."
-            ) % {"order_id": order.pk},
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[order.email],
-            fail_silently=False,
+        transaction.on_commit(
+            lambda: send_order_confirmation.delay(
+                order.email,
+                _("Order received"),
+                _("We received your order. Its number is %(order_id)s.")
+                % {"order_id": order.pk},
+                settings.DEFAULT_FROM_EMAIL,
+            )
         )
         return redirect("books:payment_process", order_id=order.id)
 
@@ -387,7 +430,8 @@ def order_create(request: HttpRequest) -> HttpResponse:
 
 @require_http_methods(["GET", "POST"])
 def payment_process(request: HttpRequest, order_id: int) -> HttpResponse:
-    """Display payment details or create a Stripe Checkout session.
+    """
+    Display payment details or create a Stripe Checkout session.
 
     A GET request displays the order's payment page. A valid POST creates a
     card-payment session with Stripe and redirects the customer to it.
@@ -451,7 +495,8 @@ def payment_process(request: HttpRequest, order_id: int) -> HttpResponse:
 
 
 def payment_completed(request: HttpRequest) -> HttpResponse:
-    """Render the page shown after returning from successful payment.
+    """
+    Render the page shown after returning from successful payment.
 
     Args:
         request: The incoming HTTP request.
@@ -464,7 +509,8 @@ def payment_completed(request: HttpRequest) -> HttpResponse:
 
 
 def payment_canceled(request: HttpRequest) -> HttpResponse:
-    """Render the page shown after returning from canceled payment.
+    """
+    Render the page shown after returning from canceled payment.
 
     Args:
         request: The incoming HTTP request.
@@ -478,7 +524,8 @@ def payment_canceled(request: HttpRequest) -> HttpResponse:
 
 @require_POST
 def cart_add(request: HttpRequest, book_id: int) -> HttpResponse:
-    """Add a book to the session cart or set its quantity.
+    """
+    Add a book to the session cart or set its quantity.
 
     This view accepts POST requests only. The optional ``quantity`` field
     defaults to one; setting ``override`` to ``True`` replaces the existing
@@ -513,7 +560,8 @@ def cart_add(request: HttpRequest, book_id: int) -> HttpResponse:
 
 @require_POST
 def cart_remove(request: HttpRequest, book_id: int) -> HttpResponse:
-    """Remove a book from the session cart.
+    """
+    Remove a book from the session cart.
 
     This view accepts POST requests only.
 
@@ -536,7 +584,8 @@ def cart_remove(request: HttpRequest, book_id: int) -> HttpResponse:
 
 @require_POST
 def cart_clear(request: HttpRequest) -> HttpResponse:
-    """Remove all items from the session cart.
+    """
+    Remove all items from the session cart.
 
     This view accepts POST requests only.
 

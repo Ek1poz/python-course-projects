@@ -9,8 +9,8 @@ registration and permission-protected catalog management.
 
 The Django project package is `homework_10_1_django`, and the bookstore
 application is `my_app`. The application uses PostgreSQL for persistent data
-and Redis for Django's cache when running with the default settings. Docker
-Compose defines the web, PostgreSQL, and Redis services.
+and Redis for Django's cache and the Celery broker. Docker Compose defines
+Gunicorn, NGINX, Celery, Celery Beat, PostgreSQL, and Redis services.
 
 The site is mounted at `/books/`. The project also supports English and
 Ukrainian translations.
@@ -23,7 +23,7 @@ Ukrainian translations.
 - Create, update, and delete books with the corresponding Django permissions.
 - Add books to a session-based cart, update quantities, remove items, and
   clear the cart.
-- Create orders from cart contents and send an order confirmation email.
+- Create orders from cart contents and send confirmation email asynchronously.
 - Start Stripe Checkout for an order.
 - Run the application with Docker Compose, PostgreSQL, and Redis.
 - Run tests with pytest against an in-memory SQLite database.
@@ -52,6 +52,8 @@ DB_PASSWORD=replace-with-a-strong-password
 DB_HOST=db
 DB_PORT=5432
 REDIS_URL=redis://redis:6379/1
+CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+SENTRY_DSN=
 STRIPE_PUBLISHABLE_KEY=pk_test_replace_me
 STRIPE_SECRET_KEY=sk_test_replace_me
 ```
@@ -70,8 +72,13 @@ docker compose up --build
 ```
 
 The web container applies database migrations, collects static files, and
-starts Django on port `8000`. Open <http://localhost:8000/books/>. Create an
-administrator account in another terminal with:
+starts Gunicorn behind NGINX, which serves static files and proxies requests to
+Django. Open <http://localhost:8000/books/>. Celery sends order confirmation
+email asynchronously; Beat generates reports and cleans expired sessions daily
+at 02:00 UTC. Email uses the console backend by default; configure
+`EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+`EMAIL_HOST_PASSWORD`, and `EMAIL_USE_TLS` for SMTP. Set `SENTRY_DSN` to enable
+error monitoring. Create an administrator account in another terminal with:
 
 ```powershell
 docker compose exec web python manage.py createsuperuser
@@ -139,12 +146,13 @@ configured as a comma-separated `CORS_ALLOWED_ORIGINS` environment variable.
 
 ```text
 homework_10_1_django/   Django settings and project URL configuration
-my_app/                Bookstore models, views, forms, cart, and tests
+my_app/                Bookstore models, views, tasks, signals, and tests
 templates/             HTML templates for books, cart, and orders
 static/                Project static assets
 locale/                English and Ukrainian translation catalogs
 Dockerfile             Django web image definition
-docker-compose.yaml    Web, PostgreSQL, and Redis services
+docker-compose.yaml    Django, Celery, NGINX, PostgreSQL, and Redis services
+nginx/                 NGINX reverse-proxy and static-file configuration
 ```
 
 ## AI Usage

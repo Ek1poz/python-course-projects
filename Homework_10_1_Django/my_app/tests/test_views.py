@@ -1,10 +1,10 @@
 from decimal import Decimal
 
 import pytest
+from django.core.cache import cache
 from django.urls import reverse
 
 from my_app.tests.factories import BookFactory, CategoryFactory
-
 
 pytestmark = pytest.mark.django_db
 
@@ -38,6 +38,26 @@ def test_async_book_detail(client) -> None:
     response = client.get(reverse('books:async_book_detail', args=[book.pk]))
     assert response.status_code == 200
     assert response.context['book'].pk == book.pk
+
+
+def test_book_detail_cache_is_invalidated_on_save(
+    client, django_capture_on_commit_callbacks
+) -> None:
+    """
+    Clear the cached book detail after a catalog update.
+    """
+    book = BookFactory(title='Before update')
+    cache_key = f'book-detail:{book.pk}'
+    cache.set(cache_key, 'stale book')
+
+    with django_capture_on_commit_callbacks(execute=True):
+        book.title = 'After update'
+        book.save()
+
+    assert cache.get(cache_key) is None
+    response = client.get(reverse('books:book_detail', args=[book.pk]))
+    assert response.status_code == 200
+    assert b'After update' in response.content
 
 
 def test_async_category_report(client) -> None:
